@@ -116,13 +116,14 @@ def parse_jooble(html):
     return {k: v for k, v in jobs.items() if v["title"]}
 
 
-# (name, url, parser). Add or remove pages here.
+# (name, url, parser, needs_browser). Add or remove pages here.
+# needs_browser=True opens the page in a real headless browser, because
+# Student.be fills in its job list with JavaScript after the page loads.
+# (Jooble returned 403 to GitHub's servers, so it is left out.)
 SOURCES = [
-    ("Student.be (all)", "https://www.student.be/nl/studentenjobs/", parse_student_be),
-    ("Student.be (Mechelen)", "https://www.student.be/nl/mechelen/studentenjobs/", parse_student_be),
-    ("Student.be (Antwerpen)", "https://www.student.be/nl/antwerpen/studentenjobs/", parse_student_be),
-    ("Jooble (jobstudenten)", "https://be.jooble.org/vacatures-jobstudenten", parse_jooble),
-    ("Jooble (studentenjob)", "https://be.jooble.org/vacatures-studentenjob", parse_jooble),
+    ("Student.be (all)", "https://www.student.be/nl/studentenjobs/", parse_student_be, True),
+    ("Student.be (Mechelen)", "https://www.student.be/nl/mechelen/studentenjobs/", parse_student_be, True),
+    ("Student.be (Antwerpen)", "https://www.student.be/nl/antwerpen/studentenjobs/", parse_student_be, True),
 ]
 
 
@@ -143,6 +144,27 @@ def fetch(url):
     title = re.search(r"<title[^>]*>(.*?)</title>", body, re.I | re.S)
     print(f"  fetched {url} -> HTTP {resp.status}, {len(body)} chars, "
           f"title={title.group(1).strip()[:80] if title else None!r}")
+    return body
+
+
+def fetch_rendered(url, wait_selector='a[href*="/nl/studentenjobs/"]'):
+    """Open the page in headless Chromium so JavaScript runs, return final HTML."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            page = browser.new_page(user_agent=USER_AGENT, locale="nl-BE")
+            page.goto(url, timeout=45000, wait_until="domcontentloaded")
+            try:
+                page.wait_for_selector(wait_selector, timeout=25000)
+                page.wait_for_timeout(1500)  # let the rest of the list finish loading
+            except Exception:
+                print("  (job links did not appear before the timeout)")
+            body = page.content()
+        finally:
+            browser.close()
+    print(f"  rendered {url} -> {len(body)} chars")
     return body
 
 
@@ -189,9 +211,9 @@ def main():
             send_telegram(token, chat_id, text)
 
     all_jobs = {}
-    for name, url, parser in SOURCES:
+    for name, url, parser, needs_browser in SOURCES:
         try:
-            page = fetch(url)
+            page = fetch_rendered(url) if needs_browser else fetch(url)
             found = parser(page)
             print(f"{name}: {len(found)} jobs")
             if not found:
