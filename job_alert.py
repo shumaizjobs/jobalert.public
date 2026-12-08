@@ -191,8 +191,13 @@ def main():
     all_jobs = {}
     for name, url, parser in SOURCES:
         try:
-            found = parser(fetch(url))
+            page = fetch(url)
+            found = parser(page)
             print(f"{name}: {len(found)} jobs")
+            if not found:
+                snippet = " ".join(re.sub(r"<[^>]+>", " ", page).split())[:400]
+                print(f"  DEBUG page text starts: {snippet!r}")
+                print(f"  DEBUG raw start: {page[:300]!r}")
             all_jobs.update(found)
         except Exception as exc:  # one broken site must not stop the others
             print(f"{name}: FAILED ({exc})", file=sys.stderr)
