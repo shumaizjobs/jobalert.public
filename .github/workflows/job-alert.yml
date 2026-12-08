@@ -1,0 +1,40 @@
+name: Student job alert
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: job-alert
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check for new student jobs
+        run: python job_alert.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+      - name: Save list of seen jobs
+        run: |
+          if [ -n "$(git status --porcelain seen.json)" ]; then
+            git config user.name "job-alert-bot"
+            git config user.email "job-alert-bot@users.noreply.github.com"
+            git add seen.json
+            git commit -m "Update seen jobs"
+            git push
+          fi
